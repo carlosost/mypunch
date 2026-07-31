@@ -1,0 +1,11 @@
+.env
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+media/inbox/*
+!media/inbox/.gitkeep
+.expo/
+dist/

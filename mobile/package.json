@@ -1,0 +1,36 @@
+{
+  "name": "mypunch-mobile",
+  "version": "0.1.0",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "test": "jest"
+  },
+  "dependencies": {
+    "expo": "~53.0.0",
+    "expo-asset": "~11.1.7",
+    "expo-constants": "~17.1.8",
+    "expo-file-system": "~18.1.11",
+    "expo-font": "~13.3.2",
+    "expo-keep-awake": "~14.1.4",
+    "expo-speech-recognition": "^2.1.1",
+    "react": "19.0.0",
+    "react-native": "0.79.6",
+    "react-native-video": "^6.16.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.0.10",
+    "jest": "^29.7.0",
+    "jest-expo": "~53.0.9",
+    "typescript": "~5.8.3"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "testMatch": [
+      "**/__tests__/**/*.test.ts"
+    ]
+  },
+  "private": true
+}

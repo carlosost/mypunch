@@ -1,0 +1,76 @@
+# mypunch — local development stack (ADR-003, ADR-004)
+# Ports are always explicit (playbook AP-07). All values come from .env
+# (copy .env.example → .env first; .env is gitignored).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    # Migrations run before serving (ADR-010; acceptable for single-node local).
+    command: sh -c "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      STORAGE_BACKEND: local
+      TRANSCODER_BACKEND: ffmpeg
+      HLS_DATA_DIR: /data/hls
+      INBOX_DIR: /data/inbox
+      LOG_LEVEL: ${LOG_LEVEL}
+    volumes:
+      - hls_data:/data/hls
+      - ./media/inbox:/data/inbox:ro   # ADR-002: videos arrive here externally
+    ports:
+      - "${API_PORT}:8000"             # LAN-exposed so phones/tablets can stream
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # python urllib because curl isn't in the slim image. Healthy = uvicorn
+      # is serving, which also implies `alembic upgrade head` finished.
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/health', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+
+  worker:
+    build: ./backend                   # ADR-004: same image, different command
+    command: python -m src.worker.main
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      STORAGE_BACKEND: local
+      TRANSCODER_BACKEND: ffmpeg
+      HLS_DATA_DIR: /data/hls
+      INBOX_DIR: /data/inbox
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS}
+      LOG_LEVEL: ${LOG_LEVEL}
+    volumes:
+      - hls_data:/data/hls
+      - ./media/inbox:/data/inbox:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      # Wait for api health = migrations applied, so the worker never polls a
+      # schemaless database on a fresh volume (the 14:58 startup-race noise).
+      # Trade-off: worker won't run if api is down, even though it doesn't
+      # functionally need it — acceptable coupling for a local stack.
+      api:
+        condition: service_healthy
+
+volumes:
+  pg_data:
+  hls_data:

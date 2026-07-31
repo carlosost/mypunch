@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "mypunch",
+    "slug": "mypunch",
+    "version": "0.1.0",
+    "orientation": "default",
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "com.carlosost.mypunch",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "mypunch listens for playback commands so you can train hands-free with gloves on.",
+        "NSMicrophoneUsageDescription": "The microphone is used for hands-free voice control of video playback.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.carlosost.mypunch",
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
+      "usesCleartextTraffic": true
+    },
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow mypunch to use the microphone for hands-free playback control.",
+          "speechRecognitionPermission": "Allow mypunch to recognize voice commands like play, pause, rewind."
+        }
+      ],
+      "expo-asset",
+      "expo-font"
+    ]
+  }
+}
