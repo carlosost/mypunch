@@ -1032,6 +1032,183 @@ remove the abstraction.
 
 ---
 
+#### AP-12: Lazy Evaluation Breaks an Exception-Timing Contract
+
+**Symptom:** A handler wraps a call in `try/except` for a documented exception,
+but the exception is never caught. In HTTP services: a success status line is
+sent, then the response body fails — the client sees a 200 with broken content.
+
+**Root cause:** The implementation is a generator (or returns a lazy iterator/
+promise). Calling it executes *none* of its body — validation deferred until
+first iteration, which happens after the caller's `try` block has exited (and,
+for streaming responses, after headers are already on the wire).
+
+**Fix:** Perform all validation eagerly in a plain function, then return an
+inner generator for the streaming part:
+
+```python
+def open(self, key):                      # NOT a generator itself
+    if not self._exists(key):
+        raise ObjectNotFound(key)         # raises AT CALL TIME
+    return self._iter_chunks(key)         # laziness only where intended
+```
+
+**Lesson:** *When* an exception is raised is part of the interface contract,
+not an implementation detail. Document raise-at-call-time on the ABC. And
+beware the masking unit test: asserting `next(f())` raises tests the
+workaround, not the contract — assert that the *call* raises, without
+iterating. The end-to-end contract test is the tier that catches this class.
+
+---
+
+#### AP-13: Works Under the Test Runner, Fails Under the Production Launcher
+
+**Symptom:** The full test suite is green; the same code crashes at deploy or
+container start — often with `ModuleNotFoundError`, missing files, or path
+errors.
+
+**Root cause:** Each entry point constructs its own execution context. Test
+runners (pytest, jest) add the project root to the import path and run from
+the repo; production launchers (migration CLIs, init scripts, container
+entrypoints) do not. Code paths that only execute at boot — migrations,
+env checks, asset loading — are never exercised by the suite, and the build
+artifact may not even contain the files the suite relied on.
+
+**Fix:** Ship the test suite inside the runtime artifact and run it there
+(environment parity, §4.3). For CLI-launched code (migration runners), set the
+tool's path configuration explicitly (e.g. Alembic's `prepend_sys_path`)
+rather than relying on the runner's implicit behavior. Treat "container boots
+cleanly from a fresh volume" as a test case in its own right.
+
+**Lesson:** A test suite that never runs inside the shipping artifact tests a
+different program. The gap between "tests pass" and "the deploy path ran" is
+where first-boot failures live.
+
+---
+
+#### AP-14: Blind Dependency-Audit Fixes in Version-Locked Ecosystems
+
+**Symptom:** After running the package manager's automated vulnerability fix
+in aggressive mode, the project no longer builds; framework versions have
+jumped across multiple majors in both directions.
+
+**Root cause:** Audit auto-fixers optimize exactly one objective — making
+advisories disappear — with no knowledge of framework version matrices.
+Ecosystems with a version-locked core (Expo SDK ↔ React Native ↔ React,
+similar in others) require coordinated versions that the fixer freely breaks.
+Compounding it: most flagged CVEs sit in *dev-time tooling* that never ships
+to the user, so the "fix" broke the build to remove risk that wasn't in the
+threat model.
+
+**Fix:** Restore the known-good manifest, delete the lockfile and installed
+tree, reinstall, then use the ecosystem's own alignment tool (e.g.
+`expo install --fix`) for version reconciliation. Gate CI on advisories in
+*direct runtime* dependencies; time-box transitive and dev-tooling advisories
+instead of blocking on them (§4.2).
+
+**Lesson:** Read audit reports with a threat model — where does this code
+run, and who can reach it? Never run an auto-fixer's force mode on a
+version-locked ecosystem.
+
+---
+
+#### AP-15: One Dependency Tree, Two Resolvers, Two Different Views
+
+**Symptom:** Tool A (the bundler) finds a package; tool B (the native linker,
+a codegen step, a CLI) reports it missing — from the same installed tree. At
+runtime: "module found" in one layer, "native counterpart missing" in another.
+
+**Root cause:** The package manager produced a *valid but unusual* layout
+(e.g. packages nested under a dependency instead of hoisted), typically after
+a corrupted or interrupted resolution. Consumers walk the tree with different
+algorithms: bundlers resolve nested paths transitively; autolinkers and
+codegen tools often scan only the top level. A layout satisfying one consumer
+is invisible to the other.
+
+**Fix:** Rebuild the layout flat: delete the installed tree *and* the
+lockfile (the lockfile records the broken resolution), reinstall from the
+manifest. If a package must be top-level for a consumer, promote it to a
+direct dependency — that is a placement guarantee, not duplication.
+
+**Lesson:** When two tools disagree about an installed package, suspect the
+tree's *shape*, not the tools. Verify with `ls` at the path each consumer
+actually scans.
+
+---
+
+#### AP-16: Toolchain Upgrade Breaks Vendored Third-Party Code
+
+**Symptom:** After a compiler/SDK/platform upgrade, the build fails deep
+inside a dependency-of-a-dependency you have never touched. Nothing in your
+code changed.
+
+**Root cause:** New toolchains enforce stricter language or API rules; the
+framework's vendored dependencies were validated against the old ones. The
+upstream fix exists but only lands in a framework version several releases
+away — upgrading to it mid-task is a larger change than the problem justifies.
+
+**Fix:** Apply the narrowest possible workaround, scoped to the single
+offending compilation unit (e.g. build one library against the older language
+standard — never the whole project). Mark the workaround with (1) the reason,
+(2) upstream issue links, (3) the explicit removal condition ("delete when on
+framework ≥ X"). If the build file is generated, note that regeneration
+erases the patch.
+
+**Lesson:** Workarounds without removal conditions become permanent. Scope
+determines safety: a project-wide flag "fixes" the build and quietly breaks
+three other things; a single-target flag fixes the build, full stop.
+
+---
+
+#### AP-17: Global Hardware State With Two Uncoordinated Owners
+
+**Symptom:** Two features each work in isolation; enabling both produces
+resource-denied errors or native crashes (audio capture fails when video
+plays; camera dies when screen recording starts).
+
+**Root cause:** Both libraries configure the same process-global hardware
+resource (audio session, camera pipeline, GPU context) on their own schedule.
+Last writer wins; the loser's handle silently dies or the next operation
+crashes. Configuration is also mode-sensitive: combinations the library
+author never tested crash inside native code, beyond any try/catch.
+
+**Fix:** Designate exactly ONE owner of the shared resource; configure every
+other consumer to cooperative/passive mode (the "mix with others" family).
+Stay on each library's default modes — they are the tested paths; override
+one variable at a time so a crash identifies its cause. Document the
+ownership contract at both call sites, cross-referenced.
+
+**Lesson:** Process-global resources need an ownership decision, made
+explicitly and written down. Two libraries "managing" one session is not
+redundancy; it is a race.
+
+---
+
+#### AP-18: Provisional Events Fire Actions Twice
+
+**Symptom:** A voice/gesture/streaming input triggers the same action twice,
+or a refined version of the input ("rewind" → "rewind 10") stacks a second
+action on top of the first instead of correcting it.
+
+**Root cause:** Recognition pipelines emit *provisional* results before the
+*final* one, and both describe the same user intent. Naive handlers treat
+every event as a new command. Deduplication by command name alone then blocks
+the refined final result — forcing a choice between double-firing and
+ignoring the refinement.
+
+**Fix:** Two mechanisms, both in the pure/testable layer:
+1. Dedupe on a key that includes the payload (`command:args`) within a short
+   window — identical repeats are dropped, refinements pass through.
+2. Amendment semantics for refinements: remember the pre-action state; when a
+   refined event arrives inside the window, re-apply from that remembered
+   state so the net effect equals the final intent (not the sum of both).
+
+**Lesson:** For event streams with interim results, idempotency is not
+enough — you need *amendability*. Model "same utterance, better transcript"
+as a correction to the previous action, never as a new one.
+
+---
+
 ### 4.5 Numeric Thresholds That Require Empirical Tuning
 
 The following parameters are commonly set to "reasonable" defaults and left untouched.
