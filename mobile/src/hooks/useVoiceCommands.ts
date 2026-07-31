@@ -48,13 +48,17 @@ export function useVoiceCommands(onCommand: (cmd: ParsedCommand) => void) {
       // Bias recognition toward our command words — short utterances like
       // "pause" otherwise lose to background speech (the coach's voice).
       contextualStrings: COMMAND_VOCABULARY,
-      // Echo cancellation: subtracts audio THE DEVICE ITSELF is playing (the
-      // coach through the speaker) from the mic before recognition. This is
-      // the fix for "I have to shout over the video". Caveat per the library
-      // docs: may switch the session mode to voiceChat and lower speaker
-      // volume somewhat. If the "Input HW format" crash ever returns, this
-      // flag is the first thing to remove.
-      iosVoiceProcessingEnabled: true,
+      // OFF deliberately. When true, iOS applies echo cancellation — which
+      // helps the mic ignore the coach's voice — but it switches the audio
+      // session to voiceChat mode, and the SPEAKER DUCKS (video audio drops
+      // or cuts out) every time you talk. Tested in the gym: the dropouts
+      // were worse than the problem they solved.
+      // The replacement for "I have to shout": contextualStrings above, plus
+      // a slightly reduced video volume (VIDEO_VOLUME in VoicePlayer.tsx) —
+      // a constant, predictable level instead of the OS yanking it up and
+      // down mid-drill.
+      // Flip to true only if recognition becomes unusable; expect ducking.
+      iosVoiceProcessingEnabled: false,
       // iOS: video playback and mic capture share ONE audio session. Without
       // "mixWithOthers", whichever side configures the session last wins and
       // the other gets kicked (symptom: "audio-capture" errors when the video

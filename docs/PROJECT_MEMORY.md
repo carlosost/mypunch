@@ -262,10 +262,13 @@ pre-seek position so the net jump is exactly the spoken amount.
   recording the watch position first. `back` remains rewind — never an exit word.
 - `contextualStrings` biases the recognizer toward the command vocabulary
   (fix for commands losing to the coach's voice).
-- `iosVoiceProcessingEnabled: true` — echo cancellation removes device-emitted
-  audio (the coach through the speaker) from the mic. Trade-off: session may
-  switch to voiceChat mode, slightly lowering speaker volume. If the
-  "Input HW format is invalid" native crash recurs, remove this flag first.
+- `iosVoiceProcessingEnabled` — tried `true` (echo cancellation), **reverted to
+  `false` after gym testing**: it switches the session to voiceChat mode and
+  ducks the speaker every time the user speaks, so video audio dropped out
+  mid-drill. Replaced by a constant reduced playback level
+  (`VIDEO_VOLUME = 0.85` in `VoicePlayer.tsx`, provisional per §4.5) — a
+  predictable level beats OS-driven dynamic ducking for this use case.
+  Do not re-enable without re-testing playback audio.
 - iOS audio session pinned to `playAndRecord` + `defaultToSpeaker` +
   `mixWithOthers`, mode `measurement` (library default — overriding mode to
   "default" caused the native crash above). `allowBluetooth` excluded:
@@ -341,6 +344,7 @@ Error envelope per ADR-007. All responses carry `X-Trace-Id` (§4.1).
 | Q1 | Who moves files from Google Drive into the inbox? | **Resolved** | External process, out of scope — ADR-002 |
 | Q2 | Transcode with `-c copy` when source is already H.264? | Open | Currently always re-encodes (safe). Optimize when measured slow. §4.5 |
 | Q3 | Wake-word gating ("punch, pause") to cut false positives from video audio? | Open | MVP uses raw keywords; revisit after gym testing |
+| Q5 | Best balance between video loudness and recognition without ducking? | Open | `VIDEO_VOLUME` 0.85 provisional; tune on device (§4.5). Echo cancellation rejected — see ADR-009 amendment |
 | Q4 | HLS segment length (now 4 s) vs seek latency | Open | Provisional per §4.5; tune on device |
 
 ---

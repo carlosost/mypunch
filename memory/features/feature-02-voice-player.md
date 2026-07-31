@@ -15,9 +15,19 @@
 | Concern | File |
 |---|---|
 | Pure command parser + state transitions | `mobile/src/voice/commands.ts` |
+| Pure mm:ss formatting for the counter | `mobile/src/format/time.ts` |
 | Continuous recognition + auto-restart + dedupe | `mobile/src/hooks/useVoiceCommands.ts` |
 | Player wiring (react-native-video, keep-awake) | `mobile/src/components/VoicePlayer.tsx` |
 | API client | `mobile/src/api/client.ts` |
+
+## UI
+
+- Top-right HUD: play/pause state, current rate, last recognized command.
+- Bottom-center counter: `mm:ss / mm:ss` (elapsed / total), added 2026-07-31 so
+  seeks can be judged accurately by eye. Minutes are uncapped (no hours field).
+- Render-cost note: playback position stays in a ref (updated 4×/s, no
+  re-render); only the formatted whole-second string is state, and it is set
+  only when it changes → at most 1 re-render/s.
 
 ## Constraints honored
 

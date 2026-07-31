@@ -81,6 +81,14 @@ Feature: Hands-free voice-controlled playback (ADR-009)
     When the speech session ends
     Then recognition is restarted automatically
 
+  Scenario: Elapsed time counter (added 2026-07-31)
+    Given a video is playing at 427.0 seconds of a 900 second clip
+    Then the counter at the bottom of the screen reads "07:07 / 15:00"
+
+  Scenario: Counter shows no garbage before the video reports its length
+    Given the player has not yet loaded video metadata
+    Then the counter reads "00:00 / 00:00"
+
   Scenario: Screen stays awake during a session
     Given the player screen is mounted
     Then the device keep-awake lock is held until the screen unmounts

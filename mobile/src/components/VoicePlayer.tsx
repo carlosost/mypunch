@@ -22,6 +22,7 @@ import { StyleSheet, Text, View } from "react-native";
 import Video, { VideoRef } from "react-native-video";
 
 import { recordHistory, resolvePlaybackUrl, VideoOut } from "../api/client";
+import { formatTime } from "../format/time";
 import { useVoiceCommands } from "../hooks/useVoiceCommands";
 import { applyRate, applySeek, ParsedCommand } from "../voice/commands";
 
@@ -29,6 +30,19 @@ import { applyRate, applySeek, ParsedCommand } from "../voice/commands";
 // transcript of the same utterance (the interim fired early). We then re-plan
 // the seek from the pre-seek position instead of stacking a second jump.
 const SEEK_AMEND_WINDOW_MS = 2500;
+
+/**
+ * Video loudness, 0.0–1.0. Slightly under full volume so the coach's voice
+ * doesn't swamp the microphone — the trade that replaced iOS voice processing
+ * (which recognized speech well but ducked playback every time you spoke;
+ * see useVoiceCommands.ts).
+ *
+ * TUNE THIS IN THE GYM — it is the one number balancing "I can hear the coach"
+ * against "commands are recognized without shouting". Provisional per
+ * playbook §4.5: lower it (0.7) if commands get missed, raise it (1.0) if the
+ * video is too quiet and recognition is fine.
+ */
+const VIDEO_VOLUME = 0.85;
 
 // The component's input ("props"): App.tsx passes the selected video in,
 // plus a callback to leave the player ("exit" voice command / ADR-009).
@@ -57,6 +71,12 @@ export function VoicePlayer({ video, onExit }: Props) {
   const [paused, setPaused] = useState(false);
   const [rate, setRate] = useState(1.0);          // playback speed (1.0 = normal)
   const [lastCommand, setLastCommand] = useState<string | null>(null);
+  // The on-screen counter. Position itself stays in positionRef (updated 4×/s
+  // with no re-render); this state holds only the FORMATTED whole second and
+  // is set only when that string changes — so the component re-renders at
+  // most once per second instead of four times.
+  const [elapsedLabel, setElapsedLabel] = useState("00:00");
+  const [durationLabel, setDurationLabel] = useState("00:00");
 
   // Called by the voice hook every time a command is recognized.
   // useCallback keeps the same function identity across re-renders (a common
@@ -140,6 +160,7 @@ export function VoicePlayer({ video, onExit }: Props) {
         style={StyleSheet.absoluteFill}          // fill the whole screen
         paused={paused}
         rate={rate}
+        volume={VIDEO_VOLUME}                     // constant level, never ducked
         resizeMode="contain"                      // letterbox, never crop
         // iOS audio-session contract with useVoiceCommands (see its start()):
         // don't let the player reconfigure the shared session (it would evict
@@ -149,8 +170,17 @@ export function VoicePlayer({ video, onExit }: Props) {
         mixWithOthers="mix"
         ignoreSilentSwitch="ignore"
         progressUpdateInterval={250}              // tighter = more accurate seek base
-        onProgress={(e) => { positionRef.current = e.currentTime; }}
-        onLoad={(e) => { durationRef.current = e.duration; }}
+        onProgress={(e) => {
+          positionRef.current = e.currentTime;   // ref: seek math, no re-render
+          // State only when the displayed second actually changes (see the
+          // elapsedLabel declaration): 4 events/s → at most 1 render/s.
+          const label = formatTime(e.currentTime);
+          setElapsedLabel((prev) => (prev === label ? prev : label));
+        }}
+        onLoad={(e) => {
+          durationRef.current = e.duration;
+          setDurationLabel(formatTime(e.duration));
+        }}
         onEnd={() => recordHistory(video.id, durationRef.current)}
       />
       {/* Small status overlay. pointerEvents="none" makes it "ghost" —
@@ -159,6 +189,14 @@ export function VoicePlayer({ video, onExit }: Props) {
         <Text style={styles.hudText}>
           {paused ? "⏸" : "▶"} {rate.toFixed(2)}×
           {lastCommand ? `  ·  heard: ${lastCommand}` : "  ·  listening…"}
+        </Text>
+      </View>
+      {/* Time counter, bottom center: read it, then say "rewind 10" etc.
+          Large and high-contrast so it's legible mid-drill from a distance. */}
+      <View style={styles.counter} pointerEvents="none">
+        <Text style={styles.counterText}>
+          {elapsedLabel}
+          <Text style={styles.counterTotal}> / {durationLabel}</Text>
         </Text>
       </View>
     </View>
@@ -175,4 +213,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 6,
   },
   hudText: { color: "#fff", fontSize: 14, fontVariant: ["tabular-nums"] },
+  counter: {
+    position: "absolute", bottom: 28, alignSelf: "center",
+    backgroundColor: "rgba(0,0,0,0.6)", borderRadius: 10,
+    paddingHorizontal: 16, paddingVertical: 8,
+  },
+  counterText: {
+    color: "#fff", fontSize: 28, fontWeight: "600",
+    // tabular-nums keeps digit widths equal so the counter doesn't jitter
+    // as the numbers change — important when glancing at it mid-drill.
+    fontVariant: ["tabular-nums"],
+  },
+  counterTotal: { color: "#9a9aa5", fontSize: 20, fontWeight: "400" },
 });
