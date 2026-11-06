@@ -74,3 +74,7 @@ faster (+0.25×, max 2×) · slower (−0.25×, min 0.5×)
 Implement `S3StorageProvider` and `MediaConvertProvider`, extend the two factory
 switches, set `STORAGE_BACKEND=s3` / `TRANSCODER_BACKEND=mediaconvert`.
 Route handlers and the worker require zero changes — enforced by `make lint`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
