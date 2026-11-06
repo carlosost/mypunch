@@ -292,6 +292,128 @@ single-node local; production would move this to a deploy step.
 
 ---
 
+### ADR-011: Migrate to AWS, Serverless-First
+
+**Date:** 2026-09-08
+**Status:** Accepted (plan: `docs/AWS_MIGRATION_PLAN.md`)
+
+**Context:** The LAN-only deployment requires the Mac powered on and both devices on the
+same Wi-Fi — unusable at an actual gym. Owner chose to move to AWS with an explicit
+"minimize idle cost" posture for a single-user, few-sessions-a-week app.
+
+**Decision:** S3 (source + HLS) · CloudFront (delivery) · MediaConvert (transcode) ·
+Lambda + API Gateway HTTP API (FastAPI via Mangum) · Aurora Serverless v2 at min 0 ACU ·
+Cognito (auth) · Terraform (IaC). No always-on compute anywhere.
+
+**Consequences:** Cold starts (~1 s Lambda, up to ~15 s on a paused cluster) are accepted
+as the cost of ~$2–5/month. The local Docker stack remains the dev loop via
+`STORAGE_BACKEND=local`; cloud is a factory switch, never a fork of the codebase.
+
+**Alternatives considered:** Fargate/App Runner + RDS ($45–70/mo) — rejected on the cost
+decision. Staying on LAN — rejected: does not solve the problem.
+
+---
+
+### ADR-012: Lambdas Stay Outside the VPC; Aurora Reached via the RDS Data API
+
+**Date:** 2026-09-08
+**Status:** Accepted
+
+**Context:** Lambda-in-VPC + Aurora over psycopg is the conventional design, but VPC
+Lambdas that also call S3/MediaConvert/Secrets Manager need a **NAT Gateway (~$32/mo)** —
+more than the entire rest of this architecture, and fatal to ADR-011's premise.
+
+**Decision:** All Lambdas run outside the VPC and reach Aurora Serverless v2 through the
+RDS Data API (an HTTPS endpoint). No NAT Gateway, no interface endpoints, no VPC cold
+start penalty.
+
+**Consequences:** SQLAlchemy requires a Data API dialect and Alembic over it is
+less-trodden ground — validated by spike #2 before Phase 1. If the spike fails, the
+fallback is DynamoDB, contained to `src/repositories/` by the Repository pattern.
+**No component may be moved into the VPC without re-costing the NAT implication.**
+
+---
+
+### ADR-013: Private S3 + CloudFront; HLS Signing Method Pending Spike
+
+**Date:** 2026-09-08
+**Status:** Accepted (signing mechanism: Open Question A1)
+
+**Context:** Buckets cannot be public once on the internet. HLS playlists reference
+segments by *relative* filename (ADR-006), so a presigned playlist URL authorizes nothing
+for the segments that follow.
+
+**Decision:** S3 stays private behind CloudFront with Origin Access Control. Access is
+authorized either by CloudFront **signed cookies** (AWS's recommended path for HLS) or by
+**manifest rewriting** with per-segment signatures — decided by spike #1, which runs
+before any Terraform is written because it is the only unknown that could invalidate the
+architecture.
+
+**Consequences:** `S3StorageProvider.public_url()` returns the CloudFront URL, and the
+route's existing `public_url() is not None` branch (ADR-006) carries the change with zero
+handler edits. The relative-segment-filename rule in the transcoder becomes load-bearing
+for both options — do not "fix" it to absolute URLs.
+
+---
+
+### ADR-014: Cognito Authentication — Supersedes the Deferral in ADR-008
+
+**Date:** 2026-09-08
+**Status:** Accepted (supersedes ADR-008's deferral, not its schema)
+
+**Context:** ADR-008 deferred auth enforcement because the API was LAN-only. A public API
+URL voids that justification entirely.
+
+**Decision:** Amazon Cognito user pool with an API Gateway JWT authorizer. Chosen over a
+hand-rolled JWT even for a single user: API Gateway validates tokens natively (zero auth
+code in the API), password/reset/MFA handling is outsourced, and the eventual
+single→multi-user step becomes "add a user" rather than "replace the auth system".
+`users.id` holds the Cognito `sub`; `users.password_hash` becomes vestigial.
+
+**Consequences:** No endpoint may be exposed before Phase 4 completes. The mobile client
+attaches tokens in `client.ts` only (Gateway pattern). The `user_id` NOT NULL migration
+follows the three-phase rule (§3.4) *after* backfill — never in the same deploy.
+
+---
+
+### ADR-015: Event-Driven Ingest — Supersedes Inbox Polling from ADR-002/ADR-003
+
+**Date:** 2026-09-08
+**Status:** Accepted (supersedes ADR-002 and the queue role of ADR-003 in cloud mode)
+
+**Context:** Owner will upload originals directly to S3. Inbox scanning and a polling
+worker are local-only concepts with no cloud equivalent worth preserving.
+
+**Decision:** `s3://mypunch-source/` ObjectCreated → ingest Lambda (register video +
+submit MediaConvert job). MediaConvert COMPLETE/ERROR on EventBridge → transcode-done
+Lambda (mark ready/failed). `POST /v1/videos/scan` and the polling worker exist only in
+local mode. Extension filtering moves to S3 event suffix rules.
+
+**Consequences:** `transcode_jobs` is retained as job history/audit rather than as a
+queue (Open Question A4). The local Docker path keeps its worker so the dev loop is
+unchanged — two ingest mechanisms exist by design, one per environment, both feeding the
+same registration logic.
+
+---
+
+### ADR-016: Terraform as the Sole Infrastructure Definition
+
+**Date:** 2026-09-08
+**Status:** Accepted
+
+**Context:** Owner chose Terraform explicitly, partly as a learning goal.
+
+**Decision:** All AWS resources are defined in Terraform with remote state and locking.
+Module per concern: `storage/`, `media/`, `data/`, `api/`, `auth/`, `observability/`.
+Console changes are drift to be reconciled, never a deployment method.
+
+**Consequences:** Every environment is reproducible and destroyable (§4.3). A **Budgets
+alert at $15/month is created in Phase 1, before any billable resource** — the cost model
+in the plan has traps (NAT, idle RDS, unbounded log retention) that are cheap to prevent
+and expensive to discover on a statement.
+
+---
+
 ## 3. Canonical Data Contracts
 
 ### 3.1 Database schema (migration 0001)
@@ -334,6 +456,7 @@ Error envelope per ADR-007. All responses carry `X-Trace-Id` (§4.1).
 | 03 | JWT authentication | — | Planned (schema shipped, ADR-008) |
 | 04 | Watch-history UI + resume | — | Planned (endpoint + table shipped) |
 | 05 | Audio lessons / AI comparison | — | Planned (media_assets stub shipped) |
+| 06 | AWS migration | `docs/AWS_MIGRATION_PLAN.md` | Proposed — ADR-011…016; blocked on spikes #1/#2 |
 
 ---
 
@@ -345,6 +468,10 @@ Error envelope per ADR-007. All responses carry `X-Trace-Id` (§4.1).
 | Q2 | Transcode with `-c copy` when source is already H.264? | Open | Currently always re-encodes (safe). Optimize when measured slow. §4.5 |
 | Q3 | Wake-word gating ("punch, pause") to cut false positives from video audio? | Open | MVP uses raw keywords; revisit after gym testing |
 | Q5 | Best balance between video loudness and recognition without ducking? | Open | `VIDEO_VOLUME` 0.85 provisional; tune on device (§4.5). Echo cancellation rejected — see ADR-009 amendment |
+| Q6 | HLS signing: CloudFront signed cookies or manifest rewriting? | **Blocking** | Spike #1, before any Terraform (ADR-013) |
+| Q7 | SQLAlchemy/Alembic over the RDS Data API, or DynamoDB fallback? | **Blocking** | Spike #2 (ADR-012) |
+| Q8 | Aurora auto-pause window: 5 min (cheapest) or 24 h (never cold)? | Open | Measure real session patterns in Phase 3 |
+| Q9 | Which AWS account will the stack actually run in? | **Blocking** | Account 118167167817 is inside Org `o-vf4k6i8kwy`; SCP `p-df5yhmjp` denies S3 create, RDS, Lambda, API Gateway, Cognito, MediaConvert, DynamoDB, EventBridge, ECR, SSM (service-scoped, all regions — verified 2026-09-08). Need a personal account or an SCP amendment. See `infra/terraform/README.md` |
 | Q4 | HLS segment length (now 4 s) vs seek latency | Open | Provisional per §4.5; tune on device |
 
 ---

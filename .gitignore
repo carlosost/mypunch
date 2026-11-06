@@ -8,4 +8,12 @@ node_modules/
 media/inbox/*
 !media/inbox/.gitkeep
 .expo/
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+# NOTE: .terraform.lock.hcl is deliberately NOT ignored — commit it, it pins
+# provider versions for reproducible applies (same role as package-lock.json).
 dist/

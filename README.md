@@ -50,6 +50,10 @@ mypunch/
 
 ## Quickstart
 
+Run `make` (or `make help`) to list every command.
+
+**Backend:**
+
 ```bash
 cp .env.example .env                 # then set POSTGRES_PASSWORD
 make up                              # db + api + worker (migrations run on start)
@@ -60,9 +64,26 @@ make test                            # deterministic tier — must be 100%
 
 API docs: `http://localhost:8000/docs`.
 
-**Mobile:** edit `API_BASE_URL` in `mobile/src/api/client.ts` to your machine's LAN
-IP, then `cd mobile && npm install && npx expo run:ios` (or `run:android`).
+**Mobile — first time:**
+
+```bash
+make lan-ip                          # then put this URL in mobile/src/api/client.ts
+make mobile-install
+make mobile-ios                      # or mobile-android; needs a connected device
+```
+
 Speech recognition needs a dev build — it does not work in Expo Go.
+
+**Mobile — daily loop:**
+
+```bash
+make up                              # backend
+make mobile                          # Metro dev server; leave it running
+```
+
+Then open the app on the phone. JS/TS edits hot-reload; you only need
+`make mobile-ios` again after native changes (new native module, `app.json`
+or `Info.plist` edits).
 
 ## Voice commands (ADR-009)
 

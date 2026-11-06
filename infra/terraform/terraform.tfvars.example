@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Placeholders only here (§4.2).
+
+account_id         = "000000000000"
+budget_alert_email = "you@example.com"
+
+# Optional overrides:
+# region             = "us-east-1"
+# monthly_budget_usd = 15

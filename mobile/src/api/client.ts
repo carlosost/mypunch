@@ -8,7 +8,7 @@
  * Wi-Fi network. "localhost" would NOT work here — on the phone, localhost
  * means the phone itself, not your computer.
  */
-export const API_BASE_URL = "http://192.168.68.57:8000"; // ← set to your machine's LAN IP
+export const API_BASE_URL = "http://192.168.1.80:8000"; // ← set to your machine's LAN IP
 
 /**
  * TypeScript mirror of the backend's VideoOut schema (backend/src/schemas/
