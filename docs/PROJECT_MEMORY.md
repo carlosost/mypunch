@@ -7,6 +7,18 @@
 
 ---
 
+## ▶ Current status / next step (update at the end of every session)
+
+**2026-12-11 — Project resumed after a pause; plan approved, no code changed yet.**
+- Approved plan: `docs/RESUME_PLAN.md` (phases, findings, all owner decisions in §4).
+- Voice-control evaluation + decisions: `docs/VOICE_EVALUATION.md` (§6).
+- Verified today: backend 35/35 tests (Docker), mobile 51/51, stack + HLS streaming work; iOS build last failed on signing (2026-09-07).
+- **Next step:** Phase 0 — owner selects the personal signing team in Xcode
+  (`mobile/ios/mypunch.xcworkspace`), then build on SDK 53 and apply voice fixes S1 + prefix "punch".
+- Decisions in the plan are not yet reflected in the ADRs/feature log below — that is Phase 1.
+
+---
+
 ## 1. Project Charter
 
 **Problem:** Boxing training videos (drills, footwork, punch mechanics) must be
